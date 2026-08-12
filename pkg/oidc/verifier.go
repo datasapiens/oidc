@@ -59,6 +59,12 @@ var (
 	ErrAuthTimeNotPresent      = errors.New("claim `auth_time` of token is missing")
 	ErrAuthTimeToOld           = errors.New("auth time of token is too old")
 	ErrAtHash                  = errors.New("at_hash does not correspond to access token")
+
+	// Logout token related errors,
+	// see https://openid.net/specs/openid-connect-backchannel-1_0.html#Validation
+	ErrSubjectOrSessionIDMissing = errors.New("logout token must contain a sub claim, a sid claim, or both")
+	ErrEventsInvalid             = errors.New("logout token events claim is invalid")
+	ErrNoncePresent              = errors.New("logout token must not contain a nonce claim")
 )
 
 // Verifier caries configuration for the various token verification
@@ -270,6 +276,68 @@ func CheckAuthTime(claims Claims, maxAge time.Duration) error {
 	maxAuthTime := time.Now().Add(-maxAge).Round(time.Second)
 	if authTime.Before(maxAuthTime) {
 		return fmt.Errorf("%w: must not be older than %v, but was %v (%v to old)", ErrAuthTimeToOld, maxAge, authTime, maxAuthTime.Sub(authTime))
+	}
+	return nil
+}
+
+// CheckLogoutTokenSubjectOrSessionID checks that the logout token payload
+// contains a sub claim, a sid claim, or both, as required by
+// OpenID Connect Back-Channel Logout 1.0, section 2.6, step 5.
+// Empty string values are treated as missing claims.
+func CheckLogoutTokenSubjectOrSessionID(payload []byte) error {
+	var claims struct {
+		Subject   string `json:"sub"`
+		SessionID string `json:"sid"`
+	}
+	if err := json.Unmarshal(payload, &claims); err != nil {
+		return fmt.Errorf("%w: %v", ErrParse, err)
+	}
+	if claims.Subject == "" && claims.SessionID == "" {
+		return ErrSubjectOrSessionIDMissing
+	}
+	return nil
+}
+
+// CheckLogoutTokenEvents checks that the logout token payload contains an
+// events claim whose value is a JSON object containing the
+// EventBackChannelLogout member with a JSON object value, as required by
+// OpenID Connect Back-Channel Logout 1.0, section 2.6, step 6.
+func CheckLogoutTokenEvents(payload []byte) error {
+	var claims struct {
+		Events json.RawMessage `json:"events"`
+	}
+	if err := json.Unmarshal(payload, &claims); err != nil {
+		return fmt.Errorf("%w: %v", ErrParse, err)
+	}
+	var events map[string]json.RawMessage
+	if err := json.Unmarshal(claims.Events, &events); err != nil || events == nil {
+		return fmt.Errorf("%w: events must be a JSON object containing the %q member", ErrEventsInvalid, EventBackChannelLogout)
+	}
+	member, ok := events[EventBackChannelLogout]
+	if !ok {
+		return fmt.Errorf("%w: missing member %q", ErrEventsInvalid, EventBackChannelLogout)
+	}
+	var memberValue map[string]any
+	if err := json.Unmarshal(member, &memberValue); err != nil || memberValue == nil {
+		return fmt.Errorf("%w: member %q must be a JSON object", ErrEventsInvalid, EventBackChannelLogout)
+	}
+	return nil
+}
+
+// CheckLogoutTokenNonceAbsent checks that the logout token payload does not
+// contain a nonce claim, as required by
+// OpenID Connect Back-Channel Logout 1.0, section 2.6, step 7.
+// It checks the raw payload, as an unmarshaled empty or null nonce value
+// would be indistinguishable from an absent claim.
+func CheckLogoutTokenNonceAbsent(payload []byte) error {
+	var claims struct {
+		Nonce json.RawMessage `json:"nonce"`
+	}
+	if err := json.Unmarshal(payload, &claims); err != nil {
+		return fmt.Errorf("%w: %v", ErrParse, err)
+	}
+	if claims.Nonce != nil {
+		return ErrNoncePresent
 	}
 	return nil
 }
