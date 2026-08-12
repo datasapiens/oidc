@@ -37,4 +37,5 @@ var regressionData = []any{
 	introspectionResponseData,
 	userInfoData,
 	jwtProfileAssertionData,
+	logoutTokenData,
 }
