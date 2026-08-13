@@ -388,3 +388,142 @@ func TestCheckAuthTime(t *testing.T) {
 		})
 	}
 }
+
+func TestCheckLogoutTokenSubjectOrSessionID(t *testing.T) {
+	tests := []struct {
+		name    string
+		payload string
+		wantErr error
+	}{
+		{
+			name:    "malformed payload",
+			payload: `~`,
+			wantErr: ErrParse,
+		},
+		{
+			name:    "sub and sid missing",
+			payload: `{"iss": "foo"}`,
+			wantErr: ErrSubjectOrSessionIDMissing,
+		},
+		{
+			name:    "sub and sid empty",
+			payload: `{"sub": "", "sid": ""}`,
+			wantErr: ErrSubjectOrSessionIDMissing,
+		},
+		{
+			name:    "sub only",
+			payload: `{"sub": "hello@me.com"}`,
+		},
+		{
+			name:    "sid only",
+			payload: `{"sid": "666"}`,
+		},
+		{
+			name:    "sub and sid",
+			payload: `{"sub": "hello@me.com", "sid": "666"}`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := CheckLogoutTokenSubjectOrSessionID([]byte(tt.payload))
+			assert.ErrorIs(t, err, tt.wantErr)
+		})
+	}
+}
+
+func TestCheckLogoutTokenEvents(t *testing.T) {
+	tests := []struct {
+		name    string
+		payload string
+		wantErr error
+	}{
+		{
+			name:    "malformed payload",
+			payload: `~`,
+			wantErr: ErrParse,
+		},
+		{
+			name:    "events missing",
+			payload: `{"iss": "foo"}`,
+			wantErr: ErrEventsInvalid,
+		},
+		{
+			name:    "events null",
+			payload: `{"events": null}`,
+			wantErr: ErrEventsInvalid,
+		},
+		{
+			name:    "events not an object",
+			payload: `{"events": "yes"}`,
+			wantErr: ErrEventsInvalid,
+		},
+		{
+			name:    "member missing",
+			payload: `{"events": {"urn:example:other": {}}}`,
+			wantErr: ErrEventsInvalid,
+		},
+		{
+			name:    "member not an object",
+			payload: `{"events": {"` + EventBackChannelLogout + `": "yes"}}`,
+			wantErr: ErrEventsInvalid,
+		},
+		{
+			name:    "member null",
+			payload: `{"events": {"` + EventBackChannelLogout + `": null}}`,
+			wantErr: ErrEventsInvalid,
+		},
+		{
+			name:    "ok",
+			payload: `{"events": {"` + EventBackChannelLogout + `": {}}}`,
+		},
+		{
+			name:    "ok with non-empty member and other events",
+			payload: `{"events": {"` + EventBackChannelLogout + `": {"foo": "bar"}, "urn:example:other": {}}}`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := CheckLogoutTokenEvents([]byte(tt.payload))
+			assert.ErrorIs(t, err, tt.wantErr)
+		})
+	}
+}
+
+func TestCheckLogoutTokenNonceAbsent(t *testing.T) {
+	tests := []struct {
+		name    string
+		payload string
+		wantErr error
+	}{
+		{
+			name:    "malformed payload",
+			payload: `~`,
+			wantErr: ErrParse,
+		},
+		{
+			name:    "nonce present",
+			payload: `{"nonce": "12345"}`,
+			wantErr: ErrNoncePresent,
+		},
+		{
+			name:    "nonce present but empty",
+			payload: `{"nonce": ""}`,
+			wantErr: ErrNoncePresent,
+		},
+		{
+			name:    "nonce present but null",
+			payload: `{"nonce": null}`,
+			wantErr: ErrNoncePresent,
+		},
+		{
+			name:    "nonce absent",
+			payload: `{"iss": "foo"}`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := CheckLogoutTokenNonceAbsent([]byte(tt.payload))
+			assert.ErrorIs(t, err, tt.wantErr)
+		})
+	}
+}

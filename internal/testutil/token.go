@@ -117,6 +117,33 @@ func NewAccessToken(issuer, subject string, audience []string, expiration time.T
 	return NewAccessTokenCustom(issuer, subject, audience, expiration, jwtid, clientID, skew, nil)
 }
 
+// SignClaims signs the passed claims with the reproducible test key
+// and returns the compact serialized token.
+// It can be used to create tokens with arbitrary (also invalid) claims.
+func SignClaims(claims any) string {
+	return signEncodeTokenClaims(claims)
+}
+
+// NewLogoutToken creates a new LogoutTokenClaims with passed data and returns a signed token and claims.
+// The returned claims are normalized to their unmarshaled form, so that assertions in tests will work.
+func NewLogoutToken(issuer, subject string, audience oidc.Audience, expiration time.Time, jwtID, sessionID string, skew time.Duration) (string, *oidc.LogoutTokenClaims) {
+	claims := oidc.NewLogoutTokenClaims(issuer, subject, audience, expiration, jwtID, sessionID, skew)
+	token := signEncodeTokenClaims(claims)
+
+	data, err := json.Marshal(claims)
+	if err != nil {
+		panic(err)
+	}
+	claims = new(oidc.LogoutTokenClaims)
+	if err = json.Unmarshal(data, claims); err != nil {
+		panic(err)
+	}
+
+	// set this so that assertion in tests will work
+	claims.SignatureAlg = SignatureAlgorithm
+	return token, claims
+}
+
 func NewJWTProfileAssertion(issuer, clientID string, audience []string, issuedAt, expiration time.Time) (string, *oidc.JWTTokenRequest) {
 	req := &oidc.JWTTokenRequest{
 		Issuer:    issuer,
@@ -146,6 +173,7 @@ var (
 	ValidAuthTime   = time.Now().Add(-time.Minute)       // authtime is always 1 minute in the past
 	ValidExpiration = ValidAuthTime.Add(2 * time.Minute) // token is always 1 more minute available
 	ValidJWTID      = "9876"
+	ValidSessionID  = "08a5019c-17e1-4977-8f42-65a12843ea02"
 	ValidNonce      = "12345"
 	ValidACR        = "something"
 	ValidAMR        = []string{"foo", "bar"}
@@ -169,6 +197,14 @@ func ValidAccessToken() (string, *oidc.AccessTokenClaims) {
 
 func ValidJWTProfileAssertion() (string, *oidc.JWTTokenRequest) {
 	return NewJWTProfileAssertion(ValidClientID, ValidClientID, []string{ValidIssuer}, time.Now(), ValidExpiration)
+}
+
+// ValidLogoutToken returns a signed logout token and claims that are in the token.
+// It carries a sid claim and no sub claim, uses the Valid* global variables
+// and the token will always pass verification.
+func ValidLogoutToken() (string, *oidc.LogoutTokenClaims) {
+	audience := oidc.Audience(oidc.AppendClientIDToAudience(ValidClientID, ValidAudience))
+	return NewLogoutToken(ValidIssuer, "", audience, ValidExpiration, ValidJWTID, ValidSessionID, ValidSkew)
 }
 
 // ACRVerify is a oidc.ACRVerifier func.

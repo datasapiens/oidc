@@ -1,11 +1,13 @@
 package oidc
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
 
 	jose "github.com/go-jose/go-jose/v4"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"golang.org/x/text/language"
 )
 
@@ -114,6 +116,16 @@ var (
 		Audience:     Audience{"foo", "bar"},
 		Expiration:   12345,
 		IssuedAt:     12000,
+		Claims: map[string]any{
+			"foo": "bar",
+		},
+	}
+	logoutTokenData = &LogoutTokenClaims{
+		TokenClaims: tokenClaimsData,
+		Events: map[string]any{
+			EventBackChannelLogout: map[string]any{},
+		},
+		SessionID: "666",
 		Claims: map[string]any{
 			"foo": "bar",
 		},
@@ -243,15 +255,66 @@ func TestIDTokenClaims_GetUserInfo(t *testing.T) {
 	assert.Equal(t, want, got)
 }
 
+// TestLogoutTokenClaimsWireFormat pins the JSON wire format of
+// LogoutTokenClaims to the example from OpenID Connect Back-Channel
+// Logout 1.0, section 2.4, so that restructuring the Go type cannot
+// silently change the marshaled or unmarshaled claims.
+func TestLogoutTokenClaimsWireFormat(t *testing.T) {
+	const specExample = `{
+		"iss": "https://server.example.com",
+		"sub": "248289761001",
+		"aud": "s6BhdRkqt3",
+		"iat": 1471566154,
+		"exp": 1471569754,
+		"jti": "bWJq",
+		"sid": "08a5019c-17e1-4977-8f42-65a12843ea02",
+		"events": {
+			"http://schemas.openid.net/event/backchannel-logout": {}
+		}
+	}`
+
+	claims := new(LogoutTokenClaims)
+	require.NoError(t, json.Unmarshal([]byte(specExample), claims))
+
+	assert.Equal(t, "https://server.example.com", claims.Issuer)
+	assert.Equal(t, "248289761001", claims.Subject)
+	assert.Equal(t, Audience{"s6BhdRkqt3"}, claims.Audience)
+	assert.Equal(t, Time(1471566154), claims.IssuedAt)
+	assert.Equal(t, Time(1471569754), claims.Expiration)
+	assert.Equal(t, "bWJq", claims.JWTID)
+	assert.Equal(t, "08a5019c-17e1-4977-8f42-65a12843ea02", claims.SessionID)
+	assert.Contains(t, claims.Events, EventBackChannelLogout)
+
+	// aud normalizes to an array on re-marshal, everything else
+	// round-trips unchanged.
+	const remarshaled = `{
+		"iss": "https://server.example.com",
+		"sub": "248289761001",
+		"aud": ["s6BhdRkqt3"],
+		"iat": 1471566154,
+		"exp": 1471569754,
+		"jti": "bWJq",
+		"sid": "08a5019c-17e1-4977-8f42-65a12843ea02",
+		"events": {
+			"http://schemas.openid.net/event/backchannel-logout": {}
+		}
+	}`
+	got, err := json.Marshal(claims)
+	require.NoError(t, err)
+	assert.JSONEq(t, remarshaled, string(got))
+}
+
 func TestNewLogoutTokenClaims(t *testing.T) {
 	want := &LogoutTokenClaims{
-		Issuer:     "zitadel",
-		Subject:    "hello@me.com",
-		Audience:   Audience{"foo", "just@me.com"},
-		Expiration: 12345,
-		JWTID:      "jwtID",
+		TokenClaims: TokenClaims{
+			Issuer:     "zitadel",
+			Subject:    "hello@me.com",
+			Audience:   Audience{"foo", "just@me.com"},
+			Expiration: 12345,
+			JWTID:      "jwtID",
+		},
 		Events: map[string]any{
-			"http://schemas.openid.net/event/backchannel-logout": struct{}{},
+			EventBackChannelLogout: struct{}{},
 		},
 		SessionID: "sessionID",
 		Claims:    nil,
