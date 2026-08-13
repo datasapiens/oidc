@@ -384,16 +384,23 @@ type TokenExchangeResponse struct {
 	IDToken string `json:"id_token,omitempty"`
 }
 
+// EventBackChannelLogout is the member name of the `events` claim
+// that declares a JWT to be a Logout Token, as specified in
+// OpenID Connect Back-Channel Logout 1.0, section 2.4.
+// https://openid.net/specs/openid-connect-backchannel-1_0.html#LogoutToken
+const EventBackChannelLogout = "http://schemas.openid.net/event/backchannel-logout"
+
+// LogoutTokenClaims defines the claims of a Logout Token, as specified in
+// OpenID Connect Back-Channel Logout 1.0, section 2.4.
+// https://openid.net/specs/openid-connect-backchannel-1_0.html#LogoutToken
+//
+// By embedding TokenClaims it implements the Claims interface,
+// so it can be used with the token verification functions.
 type LogoutTokenClaims struct {
-	Issuer     string         `json:"iss,omitempty"`
-	Subject    string         `json:"sub,omitempty"`
-	Audience   Audience       `json:"aud,omitempty"`
-	IssuedAt   Time           `json:"iat,omitempty"`
-	Expiration Time           `json:"exp,omitempty"`
-	JWTID      string         `json:"jti,omitempty"`
-	Events     map[string]any `json:"events,omitempty"`
-	SessionID  string         `json:"sid,omitempty"`
-	Claims     map[string]any `json:"-"`
+	TokenClaims
+	Events    map[string]any `json:"events,omitempty"`
+	SessionID string         `json:"sid,omitempty"`
+	Claims    map[string]any `json:"-"`
 }
 
 type ltcAlias LogoutTokenClaims
@@ -408,14 +415,16 @@ func (i *LogoutTokenClaims) UnmarshalJSON(data []byte) error {
 
 func NewLogoutTokenClaims(issuer, subject string, audience Audience, expiration time.Time, jwtID, sessionID string, skew time.Duration) *LogoutTokenClaims {
 	return &LogoutTokenClaims{
-		Issuer:     issuer,
-		Subject:    subject,
-		Audience:   audience,
-		IssuedAt:   FromTime(time.Now().Add(-skew)),
-		Expiration: FromTime(expiration),
-		JWTID:      jwtID,
+		TokenClaims: TokenClaims{
+			Issuer:     issuer,
+			Subject:    subject,
+			Audience:   audience,
+			IssuedAt:   FromTime(time.Now().Add(-skew)),
+			Expiration: FromTime(expiration),
+			JWTID:      jwtID,
+		},
 		Events: map[string]any{
-			"http://schemas.openid.net/event/backchannel-logout": struct{}{},
+			EventBackChannelLogout: struct{}{},
 		},
 		SessionID: sessionID,
 	}

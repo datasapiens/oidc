@@ -1,0 +1,26 @@
+{
+	"acr": "something",
+	"amr": [
+		"some",
+		"methods"
+	],
+	"aud": [
+		"foo",
+		"bar"
+	],
+	"auth_time": 12000,
+	"azp": "just@me.com",
+	"client_id": "777",
+	"events": {
+		"http://schemas.openid.net/event/backchannel-logout": {}
+	},
+	"exp": 12345,
+	"foo": "bar",
+	"iat": 12000,
+	"iss": "zitadel",
+	"jti": "900",
+	"nbf": 12000,
+	"nonce": "6969",
+	"sid": "666",
+	"sub": "hello@me.com"
+}
